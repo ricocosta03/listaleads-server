@@ -83,6 +83,24 @@ app.get('/verify', (req, res) => {
     }
   }
 
+  // ── Device lock ──
+  const device_id = req.query.device_id || '';
+
+  if (!license.device_id) {
+    // Primeiro acesso — registra este dispositivo
+    db[email].device_id    = device_id;
+    db[email].device_at    = new Date().toISOString();
+    saveDB(db);
+    console.log(`[VERIFY] ✅ ${email} — primeiro dispositivo registrado`);
+  } else if (device_id && license.device_id !== device_id) {
+    // Dispositivo diferente — bloqueia
+    console.log(`[VERIFY] ❌ ${email} — dispositivo não autorizado`);
+    return res.json({
+      valid:   false,
+      message: 'Esta licença já está ativa em outro dispositivo. Entre em contato para transferir.'
+    });
+  }
+
   console.log(`[VERIFY] ✅ ${email} — válido`);
   return res.json({
     valid:      true,
@@ -160,6 +178,22 @@ app.get('/admin/licenses', (req, res) => {
     new Date(b.created_at) - new Date(a.created_at)
   );
   res.json({ total: list.length, licenses: list });
+});
+
+// ── Rota admin — resetar dispositivo (permite trocar de máquina) ──
+// POST /admin/reset-device { key, email }
+app.post('/admin/reset-device', (req, res) => {
+  const { key, email } = req.body;
+  if (key !== WEBHOOK_SECRET) return res.status(403).json({ error: 'Não autorizado' });
+  const db = loadDB();
+  const em = (email || '').toLowerCase().trim();
+  if (!db[em]) return res.json({ error: 'Licença não encontrada' });
+  delete db[em].device_id;
+  delete db[em].device_at;
+  db[em].updated_at = new Date().toISOString();
+  saveDB(db);
+  console.log(`[ADMIN] Device reset: ${em}`);
+  res.json({ ok: true, message: `Dispositivo resetado para ${em}` });
 });
 
 // ── Rota admin — ativar/desativar manualmente ──────────────
